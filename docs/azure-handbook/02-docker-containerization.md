@@ -83,6 +83,8 @@ Use the `postgresql+psycopg` driver scheme. The container URL must use host `db`
 
 The application settings can read `backend/.env` for host execution. Environment variables take precedence. Compose supplies `DATABASE_URL` directly. It does not need `backend/.env`. The host-side example uses `127.0.0.1`; do not use that host inside the API container.
 
+The deployed cloud API uses Neon through a runtime secret reference. Cloud migration commands use a temporary host environment override. Local `.env` files did not require changes. See [Chapter 04](04-azure-container-apps.md#runtime-configuration-and-unchanged-local-files) for the three runtime configurations.
+
 ### 2. Validate Compose configuration
 
 ```bash

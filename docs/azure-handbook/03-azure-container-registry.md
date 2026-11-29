@@ -4,7 +4,7 @@
 
 ## Objective and status
 
-Store the application image in Azure Container Registry (ACR). Use an authenticated image source for the planned cloud deployment.
+Store the application image in Azure Container Registry (ACR). Use an authenticated image source for the Azure Container Apps deployment.
 
 **Status: COMPLETE, as reported in the project task record.** Registry provisioning and image upload were reported as successful. This documentation session did not inspect Azure or repeat that workflow.
 
@@ -20,7 +20,7 @@ A registry is the service that stores images. A repository groups image versions
 
 Images reuse layers to reduce transfers. SHA256 digests identify content. A tag is mutable: a later push can point it to different content. A digest identifies specific content. Record the manifest digest for a release. Prefer a digest when a deployment must use exactly that image.
 
-ACR separates the image build from application execution. The developer pushes the image. The planned Container App pulls it later. A registry is required for this workflow because Azure cannot pull an image from the developer's local Docker cache.
+ACR separates the image build from application execution. The developer pushes the image. The deployed Container App pulls it with a user-assigned managed identity. A registry is required for this workflow because Azure cannot pull an image from the developer's local Docker cache.
 
 | Tier | General use |
 | --- | --- |
@@ -131,7 +131,7 @@ Expect server details without a daemon connection error. Review this output priv
 az acr login --name <registry-name>
 ```
 
-The CLI uses the signed-in Azure identity and Docker client. Expected success text is `Login Succeeded`. This authenticates the local client. It does not configure a future Container App identity.
+The CLI uses the signed-in Azure identity and Docker client. Expected success text is `Login Succeeded`. This authenticates the local client. It does not configure the Container App identity. Chapter 04 documents that separate setup.
 
 ### 7. Retrieve the login server
 

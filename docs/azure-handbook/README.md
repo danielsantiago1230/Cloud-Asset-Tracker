@@ -18,7 +18,9 @@ Run local commands from the repository root. Azure CLI commands use the active s
 
 FastAPI provides the API. SQLAlchemy uses Psycopg to connect to PostgreSQL 17. Alembic manages the schema. Docker Compose connects the API and database on a shared network. A named volume stores database data.
 
-Azure Container Registry (ACR) stores the application image. The task record reports successful provisioning and image verification. Azure Container Apps preparation is complete. Application deployment remains planned. No cloud database has been provisioned.
+Azure Container Registry (ACR) stores the application image. Azure Container Apps runs the API in Canada Central. Neon PostgreSQL stores cloud data on the Free plan in AWS US East 2 (Ohio). A user-assigned managed identity permits ACR image pulls. A Container Apps secret supplies `DATABASE_URL`. External HTTPS ingress has an IP allow rule.
+
+The task record reports successful deployment and database migrations. Health, asset reads, asset creation, and persistence checks succeeded. A cloud API request also succeeded after local Docker shutdown. These results were not independently repeated for this documentation update.
 
 ```mermaid
 flowchart LR
@@ -28,8 +30,10 @@ flowchart LR
         build[Docker image build]
     end
     build --> acr[ACR: complete per task record]
-    acr -. planned image pull .-> app[Container Apps: planned]
-    app -. planned connection .-> cloud[(Cloud PostgreSQL: not provisioned)]
+    acr -->|Managed identity image pull| app[Container Apps: deployed in Canada Central]
+    client[Allowed source] -->|HTTPS with IP restriction| app
+    secret[Container Apps secret] -->|DATABASE_URL secretRef| app
+    app -->|TLS| cloud[(Neon Free: AWS US East 2 Ohio)]
 ```
 
 ## Chapters and status
@@ -39,23 +43,25 @@ flowchart LR
 | [01 — Azure environment setup](01-azure-environment-setup.md) | CLI, identity, subscription, resource group, budgets | Setup recorded; budget setup is recommended |
 | [02 — Docker containerization](02-docker-containerization.md) | Build, Compose, database, migrations | Implemented in repository |
 | [03 — Azure Container Registry](03-azure-container-registry.md) | Registry creation, authentication, image upload | Complete per task record |
-| [04 — Azure Container Apps](04-azure-container-apps.md) | Preparation and deployment design | IN PROGRESS; no application deployment |
+| [04 — Azure Container Apps](04-azure-container-apps.md) | Neon, migrations, identity, secrets, restricted ingress, API checks | Deployed and functionally verified per task record |
 
 ## Security boundary
 
-The API has no authentication or authorization. Anyone who can reach it can read and create assets. The local ports bind to loopback. This development setup is not production-ready. Use synthetic data only.
+The API has no application-level authentication or authorization. Any permitted source can read and create assets. Local ports bind to loopback. Cloud ingress uses HTTPS and a temporary IP allow rule. The database uses owner credentials. This learning deployment is not production-ready. Use synthetic data only.
 
-Do not store passwords, tokens, connection strings with credentials, or personal identifiers in documentation. Keep runtime secrets outside the image. Review access controls before external ingress.
+No persistent centralized logging is configured. Scale-to-zero behavior and actual costs remain unverified. Infrastructure is not yet managed by Terraform.
+
+Do not store passwords, tokens, connection strings with credentials, or personal identifiers in documentation. Keep runtime secrets outside the image. Review access controls before broader use.
 
 ## Future chapters
 
 | Topic | Planned result |
 | --- | --- |
-| Cloud PostgreSQL | Select a service and document secure connectivity, backups, and costs |
+| Cloud PostgreSQL | Extend the Neon setup with dedicated roles, backups, recovery, and measured costs |
 | Terraform and Infrastructure as Code | Define repeatable infrastructure |
 | Azure DevOps CI/CD pipelines | Automate continuous integration and continuous delivery |
-| Managed identities and Azure Key Vault | Control service access and secret retrieval |
-| Database migration | Move schema and data with validation and rollback |
+| Managed identities and Azure Key Vault | Extend the implemented ACR identity pattern with Key Vault and secret rotation |
+| Database migration | Extend completed schema migration work with data migration, rollback, and Azure PostgreSQL Flexible Server |
 | Azure Monitor and Application Insights | Collect logs, metrics, and application telemetry |
 | Enterprise cloud migration simulation | Test a migration with synthetic systems and data |
 

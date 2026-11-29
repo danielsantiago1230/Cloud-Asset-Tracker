@@ -5,3 +5,7 @@
 __pycache__/
 *.py[cod]
 .DS_Store
+
+# The root .gitignore supplies key, Terraform, and deployment exclusions.
+# Keep backend examples trackable.
+!terraform.tfvars.example

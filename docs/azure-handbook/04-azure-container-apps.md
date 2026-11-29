@@ -4,29 +4,110 @@
 
 ## Objective and status
 
-Prepare a managed runtime for the API image. Define the proposed deployment before creating application resources.
+Deploy the API to Azure Container Apps. Store application data in Neon PostgreSQL. Verify that the cloud API works without local containers.
 
-**Status: IN PROGRESS.** Provider registration and extension installation are complete per the project task record. No Container Apps environment, application deployment, public URL, or cloud database success is claimed here.
+**Status: DEPLOYED AND FUNCTIONALLY VERIFIED, per the project task record.** Neon provisioning, schema migrations, image deployment, secret reference checks, API requests, and persistence checks are complete. The cloud API also responded after local Docker shutdown.
+
+This chapter uses the user's completion report as evidence. Azure and Neon were not inspected during this documentation update. The commands are sanitized reproduction examples. They are not an exact terminal transcript. Outputs show expected shapes, not captured results. Example resource and secret names are reusable labels.
 
 ## Prerequisites
 
-Complete the Azure setup and image upload chapters. Use an account with provider registration permissions. Review tooling versions before use. A cloud-accessible PostgreSQL database is still required for a working deployed API.
+Complete Chapters 01 through 03. Use the intended Azure subscription. Use an account that can create resources, assign an identity, and create scoped role assignments. Resource creation permission alone does not grant role assignment permission.
 
-## Concepts
+For host-side migrations, use a local Python 3.14 environment with the dependencies in `backend/requirements.txt` already installed. Use Azure CLI with the `containerapp` extension. Use Python 3 to generate the temporary deployment document. Run commands from the repository root unless stated otherwise.
 
-Azure Container Apps runs container workloads without requiring the developer to manage a Kubernetes cluster.
+Do not run these commands against the existing deployment without reviewing the target and changes. Do not enable shell tracing or CLI debug output when handling secrets. Keep private values out of terminal recordings and shared logs.
 
-An environment is a boundary for related container apps. It provides shared networking and related platform settings. An environment does not replace the database.
+## Architecture and concepts
 
-A revision is an immutable snapshot of revision-scoped application configuration. A new image or revision-scoped configuration change creates a revision. Traffic can be directed to selected revisions.
+Azure Container Apps runs the API image. An environment provides the platform boundary for related apps. This environment uses workload profiles with the built-in Consumption profile. It has no persistent log destination.
 
-A replica is a running instance of a revision. Consumption compute charges depend on applicable resource usage and pricing rules. Scale-to-zero allows the replica count to reach zero when the configured rules permit it. A later request can cause a cold start while a replica starts. This can increase response time. See [Container Apps scaling](https://learn.microsoft.com/en-us/azure/container-apps/scale-app).
+A revision is a snapshot of revision-scoped configuration. A replica is a running instance of a revision. The app has a minimum of zero replicas and a maximum of one. These limits do not prove that scale-to-zero has occurred. A cold start can delay a request while a replica starts. Multiple active revisions can affect total replica usage. See [scaling behavior](https://learn.microsoft.com/en-us/azure/container-apps/scale-app).
 
-Ingress controls how traffic reaches the app. Target port `8000` must match Uvicorn. External ingress would expose the current API unless access controls are added. The ingress exposure decision remains unresolved.
+A user-assigned managed identity authenticates image pulls. Its `AcrPull` role is scoped to ACR. It does not authenticate API callers or grant database access. The database connection value is a Container Apps secret. `DATABASE_URL` obtains that value through `secretRef`.
 
-A managed identity is an Azure-managed service identity. It lets supported services authenticate without a stored shared password. Image pull permissions do not grant API access or PostgreSQL access.
+```mermaid
+flowchart LR
+    client[Client from allowed source] -->|HTTPS| ingress[External ingress with IP allow rule]
+    subgraph azure[Azure: Canada Central]
+        ingress --> app[Container App: FastAPI and SQLAlchemy]
+        identity[User-assigned managed identity] -->|AcrPull at registry scope| acr[ACR Basic]
+        acr -->|AMD64 image| app
+        secret[Container Apps secret] -->|DATABASE_URL secretRef| app
+        app --- profile[Consumption: 0.25 vCPU and 0.5 GiB]
+        logs[No persistent log destination]
+    end
+    app -->|TLS database connection| neon[(Neon Free: AWS US East 2 Ohio)]
+    migration[Local Python: Alembic with temporary environment] -->|Separate schema migration| neon
+    local[Local Compose containers: stopped after verification]
+```
 
-Runtime environment variables configure the container. Secret references let an environment variable obtain a secret value without embedding it in the image. The API requires `DATABASE_URL`. Keep its credential-bearing value private. A secret change can require a revision restart or a new revision to reach running containers. See [Container Apps secrets](https://learn.microsoft.com/en-us/azure/container-apps/manage-secrets).
+The API and database use different providers and regions. This is a learning configuration. Review latency, data location, and transfer costs before wider use. No private cross-cloud network is claimed.
+
+## Runtime configuration and unchanged local files
+
+The inspected configuration is in [`backend/app/core/config.py`](../../backend/app/core/config.py). `Settings()` reads `database_url`. It can load `backend/.env`. Runtime environment variables take precedence over dotenv values. The default name matching accepts `DATABASE_URL`. No custom source precedence is configured.
+
+The settings object is created when the module is imported. Set the environment before starting Alembic or the API. Changing a shell variable does not change an existing Python process.
+
+| Execution context | Source of `DATABASE_URL` | Database target |
+| --- | --- | --- |
+| Local Python, usual development | Runtime variable, or `backend/.env` when no override exists | Host-accessible local PostgreSQL |
+| Local Python, cloud migration | Temporary exported runtime variable | Neon |
+| Local Docker Compose | Compose injects `CONTAINER_DATABASE_URL` as `DATABASE_URL` | Compose service `db` |
+| Azure Container Apps | Secret reference injects the runtime variable | Neon |
+
+The root `.env` is input for Compose interpolation. It is not the application's host-side dotenv file. Compose explicitly sets the API variable. Exporting a host `DATABASE_URL` therefore does not replace this Compose mapping.
+
+Local `.env` files did not require changes. The temporary host override selected Neon for Alembic. The cloud secret selected Neon for Azure. Local development settings stayed available for later use. The Docker build excludes `.env` and `.env.*`. See [Pydantic Settings source priority](https://docs.pydantic.dev/latest/concepts/pydantic_settings/#field-value-priority).
+
+## Completed Neon database setup
+
+1. Create a Neon project on the **Free** plan.
+2. Select **AWS US East 2 (Ohio)**, region code `aws-us-east-2`.
+3. Create the application database in the selected branch.
+4. Select the database owner role for the initial connection.
+5. Obtain the connection details privately from the Neon console.
+6. Prepare a SQLAlchemy-compatible value for Psycopg.
+7. Retain the required TLS connection options.
+
+No connection string is shown here. Use the `postgresql+psycopg` driver scheme. Do not paste a full `psql` command into the hidden prompt. Do not omit TLS options. Choose the correct database and branch before applying migrations. A direct endpoint is suitable for the schema migration workflow. The task record does not identify whether the deployed API uses a direct or pooled endpoint.
+
+The database owner role was used for this deployment. A dedicated application role with limited permissions remains future work. See [Neon regions](https://neon.com/docs/introduction/regions), [database creation](https://neon.com/docs/manage/databases), and [connection guidance](https://neon.com/docs/connect/connect-from-any-app).
+
+### 1. Load the temporary database value
+
+Use a terminal with input echo disabled by Python's `getpass`:
+
+```bash
+DATABASE_URL="$(python3 -c 'import getpass; print(getpass.getpass("Neon database value (hidden): "))')"
+export DATABASE_URL
+```
+
+Paste the private value only at the hidden prompt. Do not put it in a shell assignment or command argument. Abort if Python warns that it cannot hide input. Stop if the prompt fails or the value is empty. The entered value is not part of shell history. Exporting it makes it available to child processes. It remains sensitive process environment data.
+
+Do not use `echo`, `printenv`, or `env` to inspect this variable. Do not print the settings object.
+
+### 2. Apply the schema from local Python
+
+```bash
+cd backend
+python -m alembic upgrade head
+python -m alembic current
+cd ..
+```
+
+Use `python` from the prepared local environment. `upgrade head` applies pending migrations. `current` reads the database revision. These commands use the temporary runtime value instead of the local dotenv value.
+
+Expected revision:
+
+```text
+7842ab6a58de (head)
+```
+
+This migration creates `assets`. Alembic also tracks the revision in `alembic_version`. It does not copy data from local PostgreSQL. No local-to-cloud data migration is claimed.
+
+`backend/alembic/env.py` uses the application settings. It replaces the placeholder in `alembic.ini`. Container startup only starts Uvicorn. It does not run Alembic.
 
 ## Completed preparation: reproduction commands
 
@@ -107,122 +188,491 @@ az extension show \
 
 Expect name `containerapp` and the installed version. Record that actual version privately. This check does not verify an application deployment.
 
-## Planned deployment configuration
+## Completed deployment configuration
 
-Every value in this table is planned. None is a resource creation result.
-
-| Setting | Planned value |
+| Setting | Recorded configuration |
 | --- | --- |
-| Region | Canada Central |
-| Environment | `cae-cloudlab-dev` |
-| Container App | `ca-cloud-asset-tracker-dev` |
-| Workload | Consumption |
+| Azure region | Canada Central |
+| Environment example name | `cae-cloudlab-dev` |
+| App example name | `ca-cloud-asset-tracker-dev` |
+| Environment type | Workload profiles |
+| Workload profile | Consumption |
+| Persistent log destination | None |
 | CPU | 0.25 vCPU |
-| Memory | 0.5 GiB |
+| Memory | 0.5 GiB; API configuration uses `0.5Gi` |
 | Minimum replicas | 0 |
 | Maximum replicas | 1 |
 | Target port | 8000 |
-| Registry authentication | Managed identity |
+| Registry authentication | User-assigned managed identity |
+| Database | Neon Free, AWS US East 2 (Ohio) |
+| Initial ingress | Internal |
+| Final ingress | External HTTPS with an IP allow rule |
 
-The small allocation limits initial resource use. It still needs workload testing. A minimum of zero permits idle scale-down with suitable rules. A maximum of one limits capacity and does not provide application redundancy. Limits apply per revision. Multiple active revisions can change total replica usage.
+The small allocation supports the learning workload. It does not establish capacity or availability. A maximum of one replica does not provide application redundancy. Configured scale limits and measured scaling behavior are different results.
 
-HTTP scaling rules, revision mode, probes, ingress exposure, and logging configuration remain to be selected. The static `/health` endpoint cannot prove database readiness.
+## Completed Azure deployment: reproduction commands
 
-## Planned registry identity
+Keep the following commands in the same shell session. The `DATABASE_URL` value must still be exported. Use placeholders for private values. Do not copy outputs with identifiers into this repository.
 
-Select a managed identity type before deployment. A user-assigned identity can exist before the app. A system-assigned identity follows the app lifecycle. The identity choice is not yet implemented.
+### 1. Set reusable resource labels
 
-For a standard RBAC registry, grant the selected pull identity `AcrPull` at the registry scope. Check the registry permission mode first. ABAC-enabled registries require corresponding repository permissions. Confirm Container Apps support for the selected configuration. Confirm that the registry allows ARM-audience authentication tokens, as required by the managed identity pull workflow. Do not enable the shared administrator account.
-
-Follow [Microsoft's managed identity image pull procedure](https://learn.microsoft.com/en-us/azure/container-apps/managed-identity-image-pull) when the deployment design is approved. Role assignment and application creation commands remain outside this recorded preparation.
-
-## Outstanding database dependency
-
-PostgreSQL currently runs locally in Docker Compose. The hostname `db` exists only on the local Compose network. A cloud app cannot use that service name to reach the local database. Do not expose the local PostgreSQL port as a shortcut.
-
-A cloud-accessible PostgreSQL service is required. Neon PostgreSQL is being considered for the initial low-cost database. Azure Database for PostgreSQL Flexible Server is planned for a future migration exercise. Neither service has been provisioned.
-
-Before deployment, resolve these items:
-
-- Select the database service and region.
-- Review network access and required TLS settings.
-- Create separate application and migration permissions.
-- Store the runtime connection value as a secret.
-- Define a separate Alembic execution step with secure database access.
-- Verify schema revision, backups, restore procedures, and connection limits.
-- Review data location, service limits, and current pricing.
-
-No database hostname, credential, or usable cloud connection string is available yet.
-
-## Planned architecture
-
-Solid labels identify the recorded ACR resource. Dashed connections and planned groups show future work.
-
-```mermaid
-flowchart LR
-    acr[ACR Basic: deployed per task record]
-    subgraph planned[PLANNED: Canada Central Container Apps]
-        identity[Managed identity: not created]
-        subgraph environment[cae-cloudlab-dev: not created]
-            app[ca-cloud-asset-tracker-dev: not deployed]
-        end
-        secret[Runtime DATABASE_URL secret: not configured]
-    end
-    identity -. planned authorized image pull .-> acr
-    acr -. planned image delivery .-> app
-    secret -. planned secret reference .-> app
-    client[Client: ingress decision pending] -. planned ingress .-> app
-    app -. planned secure database connection .-> db[(Cloud PostgreSQL: not provisioned)]
+```bash
+export RESOURCE_GROUP=rg-cloudlab-dev
+export LOCATION=canadacentral
+export ENVIRONMENT_NAME=cae-cloudlab-dev
+export APP_NAME=ca-cloud-asset-tracker-dev
+export IDENTITY_NAME=id-cloudlab-acr-pull
+export ACR_NAME='<registry-name>'
 ```
 
-## Troubleshooting preparation and future deployment
+These labels are examples. Replace the registry placeholder privately. Confirm the active subscription before resource creation.
 
-| Symptom | Action |
+### 2. Create the environment
+
+```bash
+az containerapp env create \
+  --name "$ENVIRONMENT_NAME" \
+  --resource-group "$RESOURCE_GROUP" \
+  --location "$LOCATION" \
+  --enable-workload-profiles true \
+  --logs-destination none \
+  --output none
+```
+
+`--enable-workload-profiles true` selects a workload profiles environment. The built-in Consumption profile supports this app. `--logs-destination none` avoids configuring a persistent log destination. It does not create a Log Analytics workspace. `--output none` suppresses normal result output.
+
+```bash
+az containerapp env show \
+  --name "$ENVIRONMENT_NAME" \
+  --resource-group "$RESOURCE_GROUP" \
+  --query '{State:properties.provisioningState,LogDestination:properties.appLogsConfiguration.destination,Profiles:properties.workloadProfiles[].workloadProfileType}' \
+  --output json
+```
+
+Expected shape:
+
+```json
+{"State":"Succeeded","LogDestination":"none","Profiles":["Consumption"]}
+```
+
+Inspect the configured destination if the CLI omits an unset field. Do not infer a logging destination from missing output. See [environment CLI options](https://learn.microsoft.com/en-us/cli/azure/containerapp/env) and [log destinations](https://learn.microsoft.com/en-us/azure/container-apps/log-options).
+
+### 3. Create the user-assigned identity
+
+```bash
+az identity create \
+  --name "$IDENTITY_NAME" \
+  --resource-group "$RESOURCE_GROUP" \
+  --location "$LOCATION" \
+  --output none
+```
+
+The identity has its own lifecycle. Creating it before the app permits registry access to be assigned before the first image pull.
+
+Capture required identifiers without printing them:
+
+```bash
+export IDENTITY_ID="$(az identity show \
+  --name "$IDENTITY_NAME" --resource-group "$RESOURCE_GROUP" \
+  --query id --output tsv)"
+IDENTITY_PRINCIPAL_ID="$(az identity show \
+  --name "$IDENTITY_NAME" --resource-group "$RESOURCE_GROUP" \
+  --query principalId --output tsv)"
+ACR_ID="$(az acr show --name "$ACR_NAME" --query id --output tsv)"
+export LOGIN_SERVER="$(az acr show \
+  --name "$ACR_NAME" --query loginServer --output tsv)"
+export ENVIRONMENT_ID="$(az containerapp env show \
+  --name "$ENVIRONMENT_NAME" --resource-group "$RESOURCE_GROUP" \
+  --query id --output tsv)"
+```
+
+Stop if any lookup fails or returns an empty value. Do not print these variables in shared output.
+
+### 4. Assign registry pull permission
+
+```bash
+az role assignment create \
+  --assignee-object-id "$IDENTITY_PRINCIPAL_ID" \
+  --assignee-principal-type ServicePrincipal \
+  --role AcrPull \
+  --scope "$ACR_ID" \
+  --output none
+```
+
+`--assignee-object-id` selects the identity's principal. `--assignee-principal-type` declares its directory object type. `--scope` limits the grant to this registry. No subscription-wide pull role is required.
+
+```bash
+az role assignment list \
+  --assignee "$IDENTITY_PRINCIPAL_ID" \
+  --scope "$ACR_ID" \
+  --query "length([?roleDefinitionName=='AcrPull']) > \`0\`" \
+  --output tsv
+```
+
+Expected result: `true`. Role propagation can take time. This procedure assumes a registry using standard RBAC permissions. Check the role model if repository ABAC permissions are enabled. Confirm that ACR permits ARM-audience authentication tokens for the managed identity workflow. See [managed identity image pulls](https://learn.microsoft.com/en-us/azure/container-apps/managed-identity-image-pull).
+
+### 5. Generate a restricted temporary deployment document
+
+Do not pass the database secret as a CLI argument. Generate JSON from process environment data. JSON is compatible with the YAML input used here. Python performs the escaping. No YAML package is required.
+
+```bash
+DEPLOY_OLD_UMASK="$(umask)"
+umask 077
+export DEPLOY_TMP_DIR="$(mktemp -d)"
+export DEPLOY_CONFIG="$DEPLOY_TMP_DIR/containerapp.yaml"
+trap 'rm -f -- "$DEPLOY_CONFIG"; rmdir -- "$DEPLOY_TMP_DIR"; umask "$DEPLOY_OLD_UMASK"' EXIT
+
+python3 - <<'PYCONFIG'
+import json
+import os
+
+required = (
+    "DATABASE_URL", "IDENTITY_ID", "ENVIRONMENT_ID",
+    "LOGIN_SERVER", "APP_NAME", "LOCATION", "DEPLOY_CONFIG",
+)
+if any(not os.environ.get(name) for name in required):
+    raise SystemExit("Required deployment input is missing.")
+
+identity_id = os.environ["IDENTITY_ID"]
+document = {
+    "name": os.environ["APP_NAME"],
+    "location": os.environ["LOCATION"],
+    "identity": {
+        "type": "UserAssigned",
+        "userAssignedIdentities": {identity_id: {}},
+    },
+    "properties": {
+        "environmentId": os.environ["ENVIRONMENT_ID"],
+        "workloadProfileName": "Consumption",
+        "configuration": {
+            "ingress": {
+                "external": False,
+                "targetPort": 8000,
+                "transport": "auto",
+                "allowInsecure": False,
+            },
+            "registries": [{
+                "server": os.environ["LOGIN_SERVER"],
+                "identity": identity_id,
+            }],
+            "secrets": [{
+                "name": "database-url",
+                "value": os.environ["DATABASE_URL"],
+            }],
+        },
+        "template": {
+            "containers": [{
+                "name": "api",
+                "image": os.environ["LOGIN_SERVER"] + "/cloud-asset-tracker:0.1.0",
+                "env": [{"name": "DATABASE_URL", "secretRef": "database-url"}],
+                "resources": {"cpu": 0.25, "memory": "0.5Gi"},
+            }],
+            "scale": {"minReplicas": 0, "maxReplicas": 1},
+        },
+    },
+}
+fd = os.open(os.environ["DEPLOY_CONFIG"], os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+with os.fdopen(fd, "w", encoding="utf-8") as stream:
+    json.dump(document, stream)
+print("Temporary deployment document created; values hidden.")
+PYCONFIG
+```
+
+Use a fresh dedicated shell for this workflow. Stop if temporary directory creation or document generation fails. The directory uses restricted access. The file uses mode `0600`. Only its owner can read or write it through normal file permissions. The file still contains plaintext secret data. It is not encrypted. Keep it outside the repository. Do not open, print, upload, or commit it.
+
+The image tag is the Chapter 03 example. Use the verified release tag or digest for a later deployment. The identity is attached to the app and selected for registry authentication. The secret is created in `configuration.secrets`. The container receives its value through `secretRef`. The initial `external: false` setting limits ingress to the Container Apps environment. It does not create a private endpoint for the whole environment.
+
+See the [Container Apps deployment schema](https://learn.microsoft.com/en-us/azure/container-apps/azure-resource-manager-api-spec) and [secret configuration](https://learn.microsoft.com/en-us/azure/container-apps/manage-secrets).
+
+### 6. Deploy with internal ingress
+
+```bash
+az containerapp create \
+  --name "$APP_NAME" \
+  --resource-group "$RESOURCE_GROUP" \
+  --yaml "$DEPLOY_CONFIG" \
+  --output none
+```
+
+`--yaml` loads the temporary document. Do not enable CLI debug logging. Keep the document until the command finishes. Delete it after success. Also delete it before investigating a failure outside this shell.
+
+```bash
+rm -f -- "$DEPLOY_CONFIG"
+rmdir -- "$DEPLOY_TMP_DIR"
+umask "$DEPLOY_OLD_UMASK"
+trap - EXIT
+unset DEPLOY_CONFIG DEPLOY_TMP_DIR DEPLOY_OLD_UMASK
+```
+
+File deletion reduces exposure. It does not guarantee forensic erasure from the storage device.
+
+Check initial ingress before external exposure:
+
+```bash
+az containerapp show \
+  --name "$APP_NAME" --resource-group "$RESOURCE_GROUP" \
+  --query '{State:properties.provisioningState,External:properties.configuration.ingress.external,Port:properties.configuration.ingress.targetPort}' \
+  --output json
+```
+
+Expected values: `Succeeded`, `false`, and `8000`. Public client requests are not expected to work at this stage.
+
+### 7. Configure the IP restriction before external ingress
+
+Determine the intended client's public egress range privately. Do not use a local LAN address. Keep the actual public address out of this handbook.
+
+```bash
+ALLOWED_SOURCE_CIDR='<allowed-public-egress-cidr>'
+az containerapp ingress access-restriction set \
+  --name "$APP_NAME" \
+  --resource-group "$RESOURCE_GROUP" \
+  --rule-name operator-only \
+  --ip-address "$ALLOWED_SOURCE_CIDR" \
+  --action Allow \
+  --output none
+```
+
+`--ip-address` accepts IPv4 CIDR notation. Use a single-client `/32` range when appropriate. `--action Allow` permits matching sources. With allow rules present, other sources are denied. All rules must use the same action. No restriction rules means no IP filtering. See [IP restriction behavior](https://learn.microsoft.com/en-us/azure/container-apps/ip-restrictions).
+
+Check the rule without printing the address:
+
+```bash
+az containerapp show \
+  --name "$APP_NAME" --resource-group "$RESOURCE_GROUP" \
+  --query "length(properties.configuration.ingress.ipSecurityRestrictions[?name=='operator-only' && action=='Allow']) > \`0\`" \
+  --output tsv
+```
+
+Expected result: `true`. Verify the exact permitted range privately in the portal. Do not enable external ingress if the rule or range is incorrect.
+
+### 8. Enable external HTTPS ingress
+
+```bash
+az containerapp ingress enable \
+  --name "$APP_NAME" \
+  --resource-group "$RESOURCE_GROUP" \
+  --type external \
+  --target-port 8000 \
+  --transport auto \
+  --allow-insecure false \
+  --output none
+```
+
+`--type external` makes ingress externally reachable subject to the IP rule. `--target-port` matches Uvicorn. `--allow-insecure false` disables insecure ingress access. Use HTTPS for verification. TLS terminates at platform ingress. This does not add TLS configuration to Uvicorn. See [ingress CLI options](https://learn.microsoft.com/en-us/cli/azure/containerapp/ingress).
+
+Recheck the allow rule after this change. The intended sequence avoids a period of unrestricted external ingress.
+
+## Deployment and secret reference verification
+
+Inspect selected metadata only:
+
+```bash
+az containerapp show \
+  --name "$APP_NAME" --resource-group "$RESOURCE_GROUP" \
+  --query '{State:properties.provisioningState,External:properties.configuration.ingress.external,AllowInsecure:properties.configuration.ingress.allowInsecure,Port:properties.configuration.ingress.targetPort,Profile:properties.workloadProfileName,CPU:properties.template.containers[0].resources.cpu,Memory:properties.template.containers[0].resources.memory,Scale:properties.template.scale}' \
+  --output json
+```
+
+Expected fields include `Succeeded`, `true`, `false`, `8000`, `Consumption`, `0.25`, and `0.5Gi`. Scale limits must be `minReplicas: 0` and `maxReplicas: 1`. These checks verify settings, not measured scaling.
+
+```bash
+az containerapp show \
+  --name "$APP_NAME" --resource-group "$RESOURCE_GROUP" \
+  --query "properties.template.containers[0].env[?name=='DATABASE_URL'].{Name:name,SecretRef:secretRef}" \
+  --output json
+```
+
+Expected sanitized output:
+
+```json
+[{"Name":"DATABASE_URL","SecretRef":"database-url"}]
+```
+
+```bash
+az containerapp show \
+  --name "$APP_NAME" --resource-group "$RESOURCE_GROUP" \
+  --query "contains(properties.configuration.secrets[].name, 'database-url')" \
+  --output tsv
+```
+
+Expected result: `true`. Secret presence and a reference do not prove that the value is correct. The successful database-backed API requests provide the functional check. Do not retrieve secret values or dump the full configuration.
+
+## Successful API and persistence checks
+
+Capture the app hostname without printing it:
+
+```bash
+APP_HOST="$(az containerapp show \
+  --name "$APP_NAME" --resource-group "$RESOURCE_GROUP" \
+  --query properties.configuration.ingress.fqdn --output tsv)"
+```
+
+Stop if the lookup fails or returns an empty value. Run requests from the permitted source. Do not save the actual hostname in documentation.
+
+### 1. Verify application health
+
+```bash
+curl --fail-with-body --silent --show-error \
+  --write-out '\nHTTP %{http_code}\n' \
+  "https://$APP_HOST/health"
+```
+
+Expected response:
+
+```text
+{"status":"healthy"}
+HTTP 200
+```
+
+This endpoint is static. It does not test PostgreSQL.
+
+### 2. Read the asset table
+
+```bash
+curl --fail-with-body --silent --show-error \
+  --write-out '\nHTTP %{http_code}\n' \
+  "https://$APP_HOST/assets"
+```
+
+Expect HTTP `200` and a JSON array. A new empty table returns `[]`. Existing records are also valid.
+
+### 3. Create synthetic data
+
+```bash
+curl --fail-with-body --silent --show-error \
+  --request POST \
+  --header 'Content-Type: application/json' \
+  --data '{"name":"cloud-persistence-check","environment":"azure-dev","migration_status":"not_started"}' \
+  --write-out '\nHTTP %{http_code}\n' \
+  "https://$APP_HOST/assets"
+```
+
+Expected sanitized example:
+
+```text
+{"id":1,"name":"cloud-persistence-check","environment":"azure-dev","migration_status":"not_started","created_at":"2026-01-01T12:00:00Z"}
+HTTP 201
+```
+
+Generated IDs and timestamps vary. Record the returned ID privately. Repeating this request creates another asset. There is no delete endpoint.
+
+### 4. Verify persistence
+
+Repeat `GET /assets`. Find the returned record by its ID and fields. The endpoint has no explicit sort order. A later independent request that returns the record verifies the committed database write.
+
+Persistence verification is complete per the task record. The exact record values are not published. This check does not prove backup recovery, replica restart recovery, or scale-to-zero behavior.
+
+### 5. Stop local infrastructure
+
+From the repository root:
+
+```bash
+docker compose down
+unset DATABASE_URL
+docker compose ps
+```
+
+`down` removes local Compose containers and its network. It retains the named database volume. Do not add `--volumes`. `unset` removes the temporary database value from this shell and future child processes. It does not alter local `.env` files, existing process environments, or the cloud secret.
+
+Expect `docker compose ps` to show no running project services.
+
+Verify that the temporary value is absent without printing it:
+
+```bash
+python3 -c 'import os; print("DATABASE_URL absent:", "DATABASE_URL" not in os.environ)'
+```
+
+Expected result: `DATABASE_URL absent: True`.
+
+### 6. Verify cloud independence
+
+Repeat the HTTPS `GET /health` and `GET /assets` commands after local shutdown. Expect HTTP `200`. Verify that the previously created asset is still present.
+
+The task record confirms a successful cloud request after local infrastructure shutdown. This establishes that the deployed API does not depend on the local Compose services. The cloud secret remains available after the host variable is removed.
+
+Remove other temporary shell values when finished:
+
+```bash
+unset APP_HOST ALLOWED_SOURCE_CIDR IDENTITY_PRINCIPAL_ID ACR_ID
+unset IDENTITY_ID ENVIRONMENT_ID LOGIN_SERVER ACR_NAME
+unset APP_NAME ENVIRONMENT_NAME IDENTITY_NAME RESOURCE_GROUP LOCATION
+```
+
+## Troubleshooting
+
+| Symptom | Check and action |
 | --- | --- |
-| Provider is still registering | Wait for completion; verify the active subscription |
-| Registration is denied | Check subscription permissions |
-| Extension is unavailable | Check CLI compatibility, network access, and extension state |
-| Command flags differ | Check installed versions and current official CLI help |
-| Future image pull is denied | Check identity selection, registry roles, token setting, and network reachability |
-| Future API starts but asset queries fail | Check the cloud database, TLS, secret reference, and migration status |
-| Future first request is slow | Check cold starts, image size, startup work, and scaling settings |
+| Alembic connects to the local database | Set the runtime value before starting Python; check the working directory |
+| Alembic cannot find its configuration | Run the host command from `backend` |
+| SQLAlchemy cannot load the driver | Use the Psycopg scheme and the prepared dependency environment |
+| Database authentication or TLS failure | Check the private Neon role, database, branch, endpoint, and TLS options |
+| `assets` does not exist | Apply `alembic upgrade head` to the intended cloud database |
+| Image pull is denied | Check identity attachment, registry selection, scoped `AcrPull`, token policy, and role propagation |
+| Deployment document is rejected | Check the installed CLI version, current schema, required inputs, and generated JSON structure without printing secrets |
+| Initial app is unreachable externally | Internal ingress is intentional until the allow rule is ready |
+| External request returns `403` | Check the current public egress range, VPN, proxy, and allow rule |
+| Health works but assets fail | Health is static; check the secret reference, schema, and database connectivity |
+| First request is slow | Check container startup and database wake-up; cold starts remain possible |
+| Logs are unavailable after the event | No persistent destination is configured; live streaming is not retained history |
+| Local Python still targets Neon later | Remove the temporary override; restart any process that loaded settings earlier |
 
-The future faults above are diagnostic guidance. They are not errors observed in a completed deployment.
+Do not remove the IP restriction to diagnose an access failure. Correct the permitted range privately. Review any error output before sharing it. Database and CLI errors can contain sensitive details.
 
-## Security and cost
+## Security considerations and remaining limitations
 
-Do not present the current API as production-ready. Add suitable access control before public use. Use synthetic data during the lab. A managed identity for ACR does not add authentication to FastAPI.
+- The API has no application-level authentication or authorization. Any permitted source can read and create assets.
+- IP restrictions provide temporary network protection. They do not identify a user. Shared egress addresses and changing client addresses limit this control.
+- The database connection uses owner credentials. Create a dedicated role with limited permissions before wider use. Keep schema migration privileges separate.
+- The temporary deployment file contains plaintext credentials. Restricted permissions and prompt-based input reduce exposure. They do not replace a secret management lifecycle.
+- ACR access uses managed identity. Database access still uses a stored secret. Azure Key Vault integration remains future work.
+- No persistent centralized logging is configured. Investigation and audit evidence are limited.
+- The app is not production-ready. Use synthetic data. Review access control, secret rotation, backups, recovery, and monitoring before broader use.
+- Infrastructure is not yet managed by Terraform. The manual workflow does not provide automated drift detection or a complete infrastructure lifecycle.
 
-Keep database values out of command history, images, logs, and documentation. Plan restricted database access, TLS, backups, and limited application permissions. Azure Key Vault integration remains future work.
+## Cost considerations
 
-Scale-to-zero does not guarantee a zero bill. ACR continues to incur recurring charges. Database, logs, requests, network transfer, and other resources can add costs. Review [Container Apps pricing](https://azure.microsoft.com/en-us/pricing/details/container-apps/) and [Azure PostgreSQL pricing](https://azure.microsoft.com/en-us/pricing/details/postgresql/flexible-server/). Review the selected database provider's current terms before provisioning.
+The Neon database was provisioned on the Free plan. This describes the selected plan, not unlimited service or a permanent pricing guarantee. Review [Neon pricing and limits](https://neon.com/pricing) before changing usage or plans.
+
+The app uses Consumption compute with a minimum of zero replicas. Actual scale-to-zero behavior and actual costs have not yet been verified. Cold starts and Neon compute wake-up can affect latency. A maximum of one replica limits capacity but does not cap total spending.
+
+ACR Basic continues to incur recurring charges. Cross-region and cross-cloud traffic can add latency and transfer costs. No persistent log destination avoids that configured ingestion path, but it does not prove a zero monitoring or platform bill. Review [Container Apps pricing](https://azure.microsoft.com/en-us/pricing/details/container-apps/) and [ACR pricing](https://azure.microsoft.com/en-us/pricing/details/container-registry/).
+
+Budget alerts do not stop resources or prevent charges. Measure idle behavior and review actual billing before claiming a cost result.
 
 ## Completion checklist
 
-Preparation checks:
+Completed per the task record:
 
-- [ ] The three providers report `Registered`.
-- [ ] The extension name and actual version are recorded privately.
-- [ ] Preview tooling risks are reviewed.
+- [x] Neon Free database provisioned in AWS US East 2 (Ohio).
+- [x] Database created and Alembic schema applied.
+- [x] Temporary runtime database value entered through a hidden prompt.
+- [x] Local dotenv files preserved.
+- [x] Consumption environment created with no persistent log destination.
+- [x] User-assigned identity created with registry-scoped `AcrPull`.
+- [x] Temporary restricted deployment configuration used.
+- [x] Secret created and `DATABASE_URL` secret reference verified.
+- [x] CPU, memory, and replica limits configured.
+- [x] Internal ingress used before the IP restriction and external HTTPS change.
+- [x] `GET /health`, `GET /assets`, and `POST /assets` succeeded.
+- [x] Stored asset returned in a later request.
+- [x] Local containers stopped and temporary `DATABASE_URL` removed.
+- [x] Cloud API request succeeded after local shutdown.
 
-Outstanding deployment checks:
+Remaining work:
 
-- [ ] A cloud database is selected and provisioned.
-- [ ] Network access, TLS, and secret handling are verified.
-- [ ] A managed identity and image pull permissions are configured.
-- [ ] Ingress and API access controls are defined.
-- [ ] Scaling, probes, and revision behavior are defined.
-- [ ] Alembic migrations are applied through a separate controlled step.
-- [ ] Deployment and database-backed API behavior are verified.
-- [ ] Logs, backups, rollback, and costs are reviewed.
-
-These outstanding checks remain open. This chapter will need deployment commands and observed results after those decisions and work are complete.
+- [ ] Add application-level access control.
+- [ ] Replace owner credentials with a dedicated application role.
+- [ ] Replace temporary IP protection with a reviewed access design.
+- [ ] Add persistent centralized logging and operational monitoring.
+- [ ] Measure scale-to-zero behavior and actual costs.
+- [ ] Manage infrastructure with Terraform.
+- [ ] Document backups, restore tests, and migration rollback.
 
 ## Official references
 
 - [Container Apps overview](https://learn.microsoft.com/en-us/azure/container-apps/overview)
-- [Environments](https://learn.microsoft.com/en-us/azure/container-apps/environment)
+- [Environment workload profiles](https://learn.microsoft.com/en-us/azure/container-apps/workload-profiles-overview)
 - [Revisions](https://learn.microsoft.com/en-us/azure/container-apps/revisions)
-- [Ingress](https://learn.microsoft.com/en-us/azure/container-apps/ingress-overview)
-- [Managed identities](https://learn.microsoft.com/en-us/azure/container-apps/managed-identity)
-- [Azure CLI containerapp extension](https://learn.microsoft.com/en-us/cli/azure/containerapp)
+- [User-assigned identity CLI](https://learn.microsoft.com/en-us/cli/azure/identity)
+- [Azure role assignment CLI](https://learn.microsoft.com/en-us/cli/azure/role/assignment)
+- [IP access restriction CLI](https://learn.microsoft.com/en-us/cli/azure/containerapp/ingress/access-restriction)

@@ -4,7 +4,7 @@
 
 Cloud Asset Tracker is an independent personal learning and portfolio project. Its API records software assets, their hosting environments, and their migration status.
 
-The local application provides a foundation for learning containerization, infrastructure provisioning, deployment automation, security, and cloud migration. Azure deployment is planned and is not implemented.
+The local application provides a foundation for learning containerization, infrastructure provisioning, deployment automation, security, and cloud migration. The API is deployed to Azure Container Apps. Neon PostgreSQL provides cloud storage. The handbook records the completed deployment and its remaining limits.
 
 ## Project objectives
 
@@ -27,7 +27,7 @@ Implemented:
 - A non-root application container configured for `linux/amd64` in Compose.
 - Interactive Swagger API documentation at `/docs`.
 
-The API supports creating and listing assets. It has no update or delete endpoints, authentication, or authorization. Migration status is a stored label; the API does not perform cloud migrations. No automated tests are implemented. ACR provisioning and image upload are complete per the project task record. Container Apps preparation is complete. Application deployment, cloud databases, pipelines, and production security controls remain planned work.
+The API supports creating and listing assets. It has no update or delete endpoints, authentication, or authorization. Migration status is a stored label; the API does not perform cloud migrations. No automated tests are implemented. ACR provisioning, image upload, and Container Apps deployment are complete per the project task record. Neon Free provides PostgreSQL in AWS US East 2 (Ohio). Database migrations and API checks succeeded. Persistence was verified. A cloud API request succeeded after local Docker shutdown. Pipelines and further production security controls remain planned work.
 
 ## Technology stack
 
@@ -291,9 +291,11 @@ Current safeguards are limited to the local setup:
 - The backend Docker build excludes `.env` and `.env.*` files.
 - Pydantic validates asset field types and lengths.
 
-The application has no authentication, authorization, or TLS configuration. Anyone who can reach the API can read and create asset records. PostgreSQL uses the initialization user for application access; a separate least-privilege application role is not configured.
+The application has no authentication, authorization, or application TLS configuration. Azure ingress provides HTTPS and a temporary IP allow rule. Any permitted source can read and create asset records. PostgreSQL uses the initialization user for application access; a separate least-privilege application role is not configured.
 
-Treat this as a local learning setup. Use synthetic asset data and local credentials. Secret storage, access controls, database backups, and other production controls require additional implementation before public deployment.
+Treat this as a learning setup. Use synthetic asset data. Azure injects the database connection value through a Container Apps secret reference. The cloud database uses owner credentials. A dedicated application role remains needed.
+
+No persistent centralized logging is configured. Actual scale-to-zero behavior and costs remain unverified. Infrastructure is not yet managed by Terraform. Application access controls, backups, recovery tests, and other production controls remain future work.
 
 ## Azure engineering handbook
 
@@ -301,19 +303,23 @@ Use the [Azure Cloud Engineering Handbook](docs/azure-handbook/README.md) for se
 
 ## Cloud deployment roadmap
 
-ACR provisioning and image upload are complete per the project task record. Container Apps provider and tooling preparation is complete. Application deployment remains planned. The handbook records these status limits. Other areas below remain planned.
+ACR and Container Apps deployment are complete per the project task record. The API uses a user-assigned identity for registry pulls and Neon for data. Local `.env` files did not require changes. Runtime configuration selected the cloud database. The handbook documents the commands, verification results, and remaining work.
 
-| Planned area | Intended work |
+| Area | Status and next work |
 | --- | --- |
 | Azure Container Registry | Complete per task record: store and version application images |
-| Azure Container Apps | Deploy the containerized API |
+| Azure Container Apps | Deployed with Consumption compute, secrets, and restricted HTTPS ingress |
 | Terraform | Define and provision Azure infrastructure as code |
 | Azure DevOps CI/CD | Automate continuous integration and continuous delivery for builds and deployments |
 | Azure Key Vault | Store and retrieve application secrets |
-| Managed identities | Use Azure identities for supported service access |
-| Cloud database migration | Plan and validate PostgreSQL schema and data migration to a cloud database |
+| Managed identities | ACR pull identity implemented; extend identity use where supported |
+| Cloud database migration | Neon database and schema complete; data migration and Azure PostgreSQL Flexible Server remain future work |
 | Azure Monitor and Application Insights | Collect application telemetry and configure monitoring |
 | Cloud security | Define access controls, network restrictions, and deployment safeguards |
 | Cost optimization | Review resource sizing, scaling, and operating costs |
 
 These activities are independent learning objectives for this personal portfolio project.
+
+## License
+
+This project uses the [MIT License](LICENSE).
