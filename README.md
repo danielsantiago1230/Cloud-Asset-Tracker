@@ -27,7 +27,7 @@ Implemented:
 - A non-root application container configured for `linux/amd64` in Compose.
 - Interactive Swagger API documentation at `/docs`.
 
-The API supports creating and listing assets. It has no update or delete endpoints, authentication, or authorization. Migration status is a stored label; the API does not perform cloud migrations. No automated tests are implemented. Cloud infrastructure, deployment pipelines, and production security controls remain planned work.
+The API supports creating and listing assets. It has no update or delete endpoints, authentication, or authorization. Migration status is a stored label; the API does not perform cloud migrations. No automated tests are implemented. ACR provisioning and image upload are complete per the project task record. Container Apps preparation is complete. Application deployment, cloud databases, pipelines, and production security controls remain planned work.
 
 ## Technology stack
 
@@ -123,7 +123,7 @@ Run commands from the repository root unless a step states otherwise.
 
 3. Replace the password placeholder in both settings with the same local password.
 
-The root `.env.example` currently contains only the three `POSTGRES_*` variables. Add `CONTAINER_DATABASE_URL` manually to `.env`; Compose requires it.
+The root `.env.example` defines the three `POSTGRES_*` variables and `CONTAINER_DATABASE_URL`. Compose expands those variables to configure the API connection.
 
 | Variable | Consumer | Purpose |
 | --- | --- | --- |
@@ -295,13 +295,17 @@ The application has no authentication, authorization, or TLS configuration. Anyo
 
 Treat this as a local learning setup. Use synthetic asset data and local credentials. Secret storage, access controls, database backups, and other production controls require additional implementation before public deployment.
 
+## Azure engineering handbook
+
+Use the [Azure Cloud Engineering Handbook](docs/azure-handbook/README.md) for setup commands, architecture, verification steps, and troubleshooting. It separates recorded Azure work from planned deployment work.
+
 ## Cloud deployment roadmap
 
-All items below are planned. The repository does not currently implement these cloud capabilities.
+ACR provisioning and image upload are complete per the project task record. Container Apps provider and tooling preparation is complete. Application deployment remains planned. The handbook records these status limits. Other areas below remain planned.
 
 | Planned area | Intended work |
 | --- | --- |
-| Azure Container Registry | Store and version application images |
+| Azure Container Registry | Complete per task record: store and version application images |
 | Azure Container Apps | Deploy the containerized API |
 | Terraform | Define and provision Azure infrastructure as code |
 | Azure DevOps CI/CD | Automate continuous integration and continuous delivery for builds and deployments |
