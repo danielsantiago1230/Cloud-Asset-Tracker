@@ -17,6 +17,10 @@
 *.tfvars
 *.tfvars.json
 !terraform.tfvars.example
+!backend.tfvars.example
+*.tfbackend
+*.tfbackend.json
+!*.tfbackend.example
 crash.log
 crash.*.log
 *.tfplan

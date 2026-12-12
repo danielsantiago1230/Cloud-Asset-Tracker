@@ -8,7 +8,7 @@ The prose uses short sentences based on ASD-STE100 principles. It has not been c
 
 ## Evidence and command use
 
-The repository files describe the local implementation. The project task record supplies the Azure completion status. Azure resources were not inspected for this documentation change. No installation, build, migration, or deployment command was run.
+The repository files describe the local implementation. The project task record supplies the Azure completion status. Milestone 6 status also comes from the project task record. Public Terraform files supply configuration evidence. Azure resources and state were not inspected for this documentation change. No installation, build, migration, or deployment command was run.
 
 All outputs below are sanitized examples or acceptance targets. They are not results from this documentation session. Replace angle-bracket placeholders before use. Do not paste those placeholders directly into a shell. Keep real identifiers and command outputs private.
 
@@ -36,6 +36,14 @@ flowchart LR
     app -->|TLS| cloud[(Neon Free: AWS US East 2 Ohio)]
 ```
 
+Terraform adopted six existing resources per the task record. A dedicated resource group holds Blob remote state. The backend has a separate lifecycle from the application resources.
+
+```mermaid
+flowchart LR
+    cli[Developer: Terraform CLI] -->|Entra ID| backend[(Private state container: dedicated storage resource group)]
+    cli -->|AzureRM| app[Six existing application resources]
+```
+
 ## Chapters and status
 
 | Chapter | Scope | Status |
@@ -44,12 +52,13 @@ flowchart LR
 | [02 — Docker containerization](02-docker-containerization.md) | Build, Compose, database, migrations | Implemented in repository |
 | [03 — Azure Container Registry](03-azure-container-registry.md) | Registry creation, authentication, image upload | Complete per task record |
 | [04 — Azure Container Apps](04-azure-container-apps.md) | Neon, migrations, identity, secrets, restricted ingress, API checks | Deployed and functionally verified per task record |
+| [05 — Terraform Infrastructure as Code](05-terraform-infrastructure-as-code.md) | Adoption, parameterization, Blob backend, state security, migration | Milestone 6 complete per task record; one sensitivity metadata change and four outputs pending; no apply performed |
 
 ## Security boundary
 
 The API has no application-level authentication or authorization. Any permitted source can read and create assets. Local ports bind to loopback. Cloud ingress uses HTTPS and a temporary IP allow rule. The database uses owner credentials. This learning deployment is not production-ready. Use synthetic data only.
 
-No persistent centralized logging is configured. Scale-to-zero behavior and actual costs remain unverified. Infrastructure is not yet managed by Terraform.
+No persistent centralized logging is configured. Scale-to-zero behavior and actual costs remain unverified. Terraform manages the six existing Azure resources. Imported database credentials remain in remote state and can remain in historical versions. Secret provisioning is external. The configuration cannot independently create a fully functional app without its database secret.
 
 Do not store passwords, tokens, connection strings with credentials, or personal identifiers in documentation. Keep runtime secrets outside the image. Review access controls before broader use.
 
@@ -58,8 +67,7 @@ Do not store passwords, tokens, connection strings with credentials, or personal
 | Topic | Planned result |
 | --- | --- |
 | Cloud PostgreSQL | Extend the Neon setup with dedicated roles, backups, recovery, and measured costs |
-| Terraform and Infrastructure as Code | Define repeatable infrastructure |
-| Azure DevOps CI/CD pipelines | Automate continuous integration and continuous delivery |
+| Azure DevOps CI/CD pipelines | Next milestone: automate builds and deployments with workload identity federation |
 | Managed identities and Azure Key Vault | Extend the implemented ACR identity pattern with Key Vault and secret rotation |
 | Database migration | Extend completed schema migration work with data migration, rollback, and Azure PostgreSQL Flexible Server |
 | Azure Monitor and Application Insights | Collect logs, metrics, and application telemetry |

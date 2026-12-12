@@ -27,7 +27,7 @@ Implemented:
 - A non-root application container configured for `linux/amd64` in Compose.
 - Interactive Swagger API documentation at `/docs`.
 
-The API supports creating and listing assets. It has no update or delete endpoints, authentication, or authorization. Migration status is a stored label; the API does not perform cloud migrations. No automated tests are implemented. ACR provisioning, image upload, and Container Apps deployment are complete per the project task record. Neon Free provides PostgreSQL in AWS US East 2 (Ohio). Database migrations and API checks succeeded. Persistence was verified. A cloud API request succeeded after local Docker shutdown. Pipelines and further production security controls remain planned work.
+The API supports creating and listing assets. It has no update or delete endpoints, authentication, or authorization. Migration status is a stored label; the API does not perform cloud migrations. No automated tests are implemented. ACR provisioning, image upload, and Container Apps deployment are complete per the project task record. Neon Free provides PostgreSQL in AWS US East 2 (Ohio). Database migrations and API checks succeeded. Persistence was verified. A cloud API request succeeded after local Docker shutdown. Milestone 6 is complete per the task record: Terraform adopted six existing Azure resources and migrated state to Azure Blob Storage. One sensitivity metadata change and four outputs remain pending. No Terraform apply was performed. Azure DevOps CI/CD is the next milestone.
 
 ## Technology stack
 
@@ -65,6 +65,16 @@ flowchart LR
     host[Optional host database tools] -->|127.0.0.1:5432| db
 ```
 
+The cloud deployment uses Terraform to manage six existing Azure resources. A separate storage account holds remote state. This diagram summarizes the cloud management path; it complements the local runtime diagram above.
+
+```mermaid
+flowchart LR
+    developer[Developer and Terraform CLI] -->|Entra ID| state[(Azure Blob remote state: separate resource group)]
+    developer -->|AzureRM| resources[Application resource group: ACR, identity, AcrPull, environment, app]
+    resources --> app[Container Apps API]
+    app --> db[(Neon PostgreSQL)]
+```
+
 ## Repository structure
 
 ```text
@@ -72,6 +82,8 @@ flowchart LR
 ├── README.md
 ├── compose.yaml                 # API and PostgreSQL services
 ├── .env.example                 # Example PostgreSQL settings
+├── infra/                       # Terraform configuration and sanitized examples
+├── docs/azure-handbook/          # Azure deployment and Terraform handbook
 └── backend/
     ├── .env.example             # Example host-side database URL
     ├── .dockerignore
@@ -295,11 +307,11 @@ The application has no authentication, authorization, or application TLS configu
 
 Treat this as a learning setup. Use synthetic asset data. Azure injects the database connection value through a Container Apps secret reference. The cloud database uses owner credentials. A dedicated application role remains needed.
 
-No persistent centralized logging is configured. Actual scale-to-zero behavior and costs remain unverified. Infrastructure is not yet managed by Terraform. Application access controls, backups, recovery tests, and other production controls remain future work.
+No persistent centralized logging is configured. Actual scale-to-zero behavior and costs remain unverified. Terraform now manages six existing Azure resources, per the task record. Remote state contains database credentials and requires restricted access. Secret provisioning remains external to Terraform. Application access controls, backups, recovery tests, and other production controls remain future work.
 
 ## Azure engineering handbook
 
-Use the [Azure Cloud Engineering Handbook](docs/azure-handbook/README.md) for setup commands, architecture, verification steps, and troubleshooting. It separates recorded Azure work from planned deployment work.
+Use the [Azure Cloud Engineering Handbook](docs/azure-handbook/README.md) for setup commands, architecture, verification steps, and troubleshooting. It separates recorded Azure work from planned deployment work. [Chapter 05 — Terraform Infrastructure as Code](docs/azure-handbook/05-terraform-infrastructure-as-code.md) covers adoption, remote state, and remaining limitations.
 
 ## Cloud deployment roadmap
 
@@ -309,8 +321,8 @@ ACR and Container Apps deployment are complete per the project task record. The 
 | --- | --- |
 | Azure Container Registry | Complete per task record: store and version application images |
 | Azure Container Apps | Deployed with Consumption compute, secrets, and restricted HTTPS ingress |
-| Terraform | Define and provision Azure infrastructure as code |
-| Azure DevOps CI/CD | Automate continuous integration and continuous delivery for builds and deployments |
+| Terraform | Milestone 6 complete per task record: six resources adopted; Blob remote state enabled; secret lifecycle and one sensitivity metadata change remain unresolved; no apply performed |
+| Azure DevOps CI/CD | Next milestone: automate builds and deployments with workload identity federation |
 | Azure Key Vault | Store and retrieve application secrets |
 | Managed identities | ACR pull identity implemented; extend identity use where supported |
 | Cloud database migration | Neon database and schema complete; data migration and Azure PostgreSQL Flexible Server remain future work |

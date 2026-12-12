@@ -1,0 +1,5 @@
+# Fictional backend coordinates. Replace values in a private backend.tfvars file.
+resource_group_name  = "rg-example-state-dev"
+storage_account_name = "stexampletfstate123"
+container_name       = "tfstate"
+key                  = "example-dev.terraform.tfstate"
