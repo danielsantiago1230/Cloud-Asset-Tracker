@@ -18,3 +18,19 @@ steps:
       docker --version
       az version
     displayName: 'Verify agent environment'
+
+  - task: AzureCLI@2
+    displayName: 'Verify Azure authentication'
+    inputs:
+      azureSubscription: 'sc-cloudlab-dev'
+      scriptType: bash
+      scriptLocation: inlineScript
+      inlineScript: |
+        az account show \
+          --query "{Subscription:name,IdentityType:user.type}" \
+          -o table
+
+        az resource list \
+          --resource-group rg-cloudlab-dev \
+          --query "[].{Name:name,Type:type}" \
+          -o table
