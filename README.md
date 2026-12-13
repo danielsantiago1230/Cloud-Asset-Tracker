@@ -27,7 +27,7 @@ Implemented:
 - A non-root application container configured for `linux/amd64` in Compose.
 - Interactive Swagger API documentation at `/docs`.
 
-The API supports creating and listing assets. It has no update or delete endpoints, authentication, or authorization. Migration status is a stored label; the API does not perform cloud migrations. No automated tests are implemented. ACR provisioning, image upload, and Container Apps deployment are complete per the project task record. Neon Free provides PostgreSQL in AWS US East 2 (Ohio). Database migrations and API checks succeeded. Persistence was verified. A cloud API request succeeded after local Docker shutdown. Milestone 6 is complete per the task record: Terraform adopted six existing Azure resources and migrated state to Azure Blob Storage. One sensitivity metadata change and four outputs remain pending. No Terraform apply was performed. Azure DevOps CI/CD is the next milestone.
+The API supports creating and listing assets. It has no update or delete endpoints, authentication, or authorization. Migration status is a stored label; the API does not perform cloud migrations. No automated tests are implemented. ACR provisioning, image upload, and Container Apps deployment are complete per the project task record. Neon Free provides PostgreSQL in AWS US East 2 (Ohio). Database migrations and API checks succeeded. Persistence was verified. A cloud API request succeeded after local Docker shutdown. Milestone 6 is complete per the task record: Terraform adopted six existing Azure resources and migrated state to Azure Blob Storage. A reviewed apply updated the ingress IP restriction and restored access. Outputs are persisted in remote state. The final reported plan returned no changes. Azure DevOps CI/CD is the next milestone.
 
 ## Technology stack
 
@@ -307,7 +307,7 @@ The application has no authentication, authorization, or application TLS configu
 
 Treat this as a learning setup. Use synthetic asset data. Azure injects the database connection value through a Container Apps secret reference. The cloud database uses owner credentials. A dedicated application role remains needed.
 
-No persistent centralized logging is configured. Actual scale-to-zero behavior and costs remain unverified. Terraform now manages six existing Azure resources, per the task record. Remote state contains database credentials and requires restricted access. Secret provisioning remains external to Terraform. Application access controls, backups, recovery tests, and other production controls remain future work.
+No persistent centralized logging is configured. Actual scale-to-zero behavior and costs remain unverified. Terraform now manages six existing Azure resources, per the task record. Remote state contains database credentials and requires restricted access. Historical versions may contain credentials. Automatic version expiration is not configured. Concurrent state locking has not been independently tested. Secret provisioning remains external to Terraform. Application access controls, backups, recovery tests, and other production controls remain future work.
 
 ## Azure engineering handbook
 
@@ -321,7 +321,7 @@ ACR and Container Apps deployment are complete per the project task record. The 
 | --- | --- |
 | Azure Container Registry | Complete per task record: store and version application images |
 | Azure Container Apps | Deployed with Consumption compute, secrets, and restricted HTTPS ingress |
-| Terraform | Milestone 6 complete per task record: six resources adopted; Blob remote state enabled; secret lifecycle and one sensitivity metadata change remain unresolved; no apply performed |
+| Terraform | Milestone 6 complete per task record: six resources adopted; Blob remote state enabled; ingress update applied, access restored, outputs persisted, and final plan has no changes; secret lifecycle remains external |
 | Azure DevOps CI/CD | Next milestone: automate builds and deployments with workload identity federation |
 | Azure Key Vault | Store and retrieve application secrets |
 | Managed identities | ACR pull identity implemented; extend identity use where supported |

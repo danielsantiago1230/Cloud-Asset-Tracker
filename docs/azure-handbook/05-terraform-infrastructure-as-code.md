@@ -4,9 +4,9 @@
 
 ## Objective and status
 
-**Milestone 6: COMPLETE WITH LIMITATIONS, per the project task record.** Terraform adopted six existing Azure resources. Local state migrated to Azure Blob Storage. Azure DevOps continuous integration and continuous delivery (CI/CD) is the next milestone.
+**Milestone 6: COMPLETE WITH LIMITATIONS, per the project task record.** Terraform adopted six existing Azure resources. Local state migrated to Azure Blob Storage. A later reviewed apply updated the ingress IP restriction and restored application access. Outputs are persisted in remote state. The final reported plan has no changes. Azure DevOps continuous integration and continuous delivery (CI/CD) is the next milestone.
 
-The task record reports successful validation and migration. This documentation session inspected public configuration and Git metadata only. It did not inspect Azure, read state or private inputs, or repeat the reported checks. Troubleshooting below describes configuration evidence and the supplied record. It does not reconstruct exact error messages.
+The task record reports successful validation, migration, an ingress update, restored access, output persistence, and a final plan with no changes. The latest results come from the user's verification report. This documentation session inspected public configuration and Git metadata only. It did not inspect Azure, read state or private inputs, or repeat the reported checks. Troubleshooting below describes configuration evidence and the supplied record. It does not reconstruct exact error messages.
 
 All commands are reproduction instructions, not commands executed for this update. Run shell commands from the repository root unless stated otherwise. Replace angle-bracket placeholders before use. Fictional resource names and `192.0.2.1/32` are documentation examples. Do not use that reserved address as a real access rule. Keep actual identifiers and command output private. Provisioning can create charges.
 
@@ -24,7 +24,7 @@ State maps Terraform resource addresses to actual Azure resources. Terraform com
 | `terraform validate` | Check configuration syntax and internal consistency; it does not prove deployment success |
 | `terraform fmt -check` | Check canonical formatting without rewriting files |
 | `terraform plan` | Refresh managed resources and propose changes; review before any apply |
-| `terraform apply` | Execute reviewed changes; not performed for this milestone |
+| `terraform apply` | Execute reviewed changes and update state; used for the recorded ingress update |
 | `terraform import ADDRESS ID` | Map an existing object to a declared resource address |
 
 Local state normally resides in `terraform.tfstate`. It requires local protection and coordination. Remote state resides in a shared backend. The AzureRM backend uses blob leases for locking. Remote storage improves coordination and recovery, but access to state still requires strict control.
@@ -92,7 +92,7 @@ infra/
 | `backend.tfvars.example` | Sanitized backend location example |
 | `.terraform.lock.hcl` | Selected provider version and package checksums |
 
-Commit these public files after review. At this documentation review, `infra/` was untracked; its presence does not mean it was committed. Keep real `terraform.tfvars`, `backend.tfvars`, other private variable files, and backend configuration files out of Git. Keep `.terraform/`, state, backups, crash logs, and saved plans private. An ignore rule does not remove an already tracked file.
+Commit these public files after review. During the initial documentation review, `infra/` was untracked. That observation describes the earlier review, not its current Git status. Keep real `terraform.tfvars`, `backend.tfvars`, other private variable files, and backend configuration files out of Git. Keep `.terraform/`, state, backups, crash logs, and saved plans private. An ignore rule does not remove an already tracked file.
 
 ## D. Import existing Azure infrastructure
 
@@ -128,8 +128,8 @@ The task identifies these implementation issues. The current configuration suppo
 | Environment validation involved zone redundancy and infrastructure subnet configuration; these settings have related requirements | The current environment omits zone redundancy and the infrastructure subnet; it declares the Consumption profile | Configuration inspection confirms omission. The record reports final validation passed; no isolated validation transcript was supplied |
 | Container App workload profile did not match the environment profile | Set app `workload_profile_name = "Consumption"`; declare the same environment profile | Both settings are present. Review the plan for profile changes |
 | Maximum inactive revisions differed from the imported setting | Set `max_inactive_revisions = 100` | Present in `main.tf`; confirm no revision-count change remains in the plan |
-| Registry managed identity resource ID capitalization caused a comparison difference | Replace the literal `resourceGroups` segment with `resourcegroups` in the registry identity reference | The literal replacement is present. The final reported plan has only the IP sensitivity difference |
-| IP restriction sensitivity metadata differed although the IP value stayed unchanged | Retain `sensitive = true` on `allowed_ip_address`; document the remaining difference | Final reported plan is one in-place change. No apply has resolved or persisted it |
+| Registry managed identity resource ID capitalization caused a comparison difference | Replace the literal `resourceGroups` segment with `resourcegroups` in the registry identity reference | The literal replacement is present. The earlier plan had only the IP sensitivity difference; the latest reported plan has no changes |
+| IP restriction sensitivity metadata differed although the IP value stayed unchanged | Retain `sensitive = true` on `allowed_ip_address`; preserve the earlier difference as adoption history | The earlier plan proposed one in-place change. A later reviewed apply updated the allowed IP and persisted outputs. The latest reported plan has no changes |
 
 The registry identity expression in `main.tf` is:
 
@@ -169,6 +169,61 @@ export TF_VAR_allowed_ip_address='192.0.2.1/32'
 These are illustrative values. Terraform reads `TF_VAR_` variables as input values. A value in an automatically loaded variable file can override an environment value. Remove temporary values after use. Avoid entering secrets directly into shell history.
 
 `sensitive = true` suppresses normal display of the IP input. It does not encrypt storage. The four outputs expose deployment metadata, including an actual hostname when evaluated. Keep real output values private. Dynamic resource references derive resource group names, identity IDs, registry endpoints, and the image path. They avoid repeated hard-coded infrastructure identifiers.
+
+### Update access when the developer's public IPv4 address changes
+
+A changed public egress address can prevent the developer from reaching the app. Update the existing allow rule through Terraform. Keep its single-address `/32` scope. Do not remove the restriction to restore access.
+
+This procedure assumes the correct Azure CLI session, subscription, and initialized remote backend. It describes a future authorized operation. None of these infrastructure commands were executed for this documentation update.
+
+1. Determine the current public IPv4 egress address through a trusted private method. Account for the VPN or proxy used to reach the app.
+2. From the repository root, enter the Terraform directory:
+
+   ```bash
+   cd infra
+   ```
+
+3. Check input precedence privately. Remove only the `allowed_ip_address` assignment from any private variable file that would override the environment value. Keep other required inputs. Do not edit resource definitions. CLI `-var` and `-var-file` arguments can also override the environment value. See [Terraform input precedence](https://developer.hashicorp.com/terraform/language/values/variables#variable-definition-precedence).
+4. Set the address for this shell. This example uses a reserved documentation address. Replace it privately before use:
+
+   ```bash
+   export TF_VAR_allowed_ip_address='192.0.2.1/32'
+   ```
+
+5. Review the proposed update:
+
+   ```bash
+   terraform plan
+   ```
+
+   Expect the intended ingress restriction update. Stop for unexpected additions, replacements, deletions, or unrelated changes. The sensitive input can hide the address in normal plan output. Verify the selected value privately.
+
+6. Apply the update with the same inputs:
+
+   ```bash
+   terraform apply
+   ```
+
+   This command generates a new plan and asks for confirmation. Review that plan again. Accept only the intended change. Do not use automatic approval. Stop if the apply fails.
+
+7. Check application access from the new permitted address. Use the private HTTPS endpoint and the API checks in [Chapter 04](04-azure-container-apps.md#successful-api-and-persistence-checks). Keep the hostname and responses private.
+8. Run a final plan with the same inputs:
+
+   ```bash
+   terraform plan
+   ```
+
+   Expected result: `No changes. Your infrastructure matches the configuration.`
+
+9. Remove the temporary environment value when the session ends:
+
+   ```bash
+   unset TF_VAR_allowed_ip_address
+   ```
+
+   Set the current value again before the next plan or apply. State records the applied resource value; it does not replace the required configuration input. Do not restore an obsolete value in a private variable file.
+
+Terraform automatically writes updated state to the configured remote backend after infrastructure changes. It also persists outputs during a successful apply. Do not upload or edit the state blob manually.
 
 ## G. Terraform state security
 
@@ -320,20 +375,44 @@ The project task record reports:
 | Existing infrastructure | Six resources preserved |
 | Configuration validation | Passed |
 | Remote state | Blob created |
-| File sizes | Original and migrated state sizes matched |
+| Initial migration sizes | Original and migrated state sizes matched at migration |
+| Ingress update | Allowed public IPv4 address supplied through `TF_VAR_allowed_ip_address`; plan reviewed before successful apply |
+| Application access | Restored after the ingress restriction update |
+| Outputs | Four Terraform outputs persisted in remote state |
+| Later state size | Increased from 18,949 bytes to 20,830 bytes |
+| Version inspection | Azure Blob Storage versioning verified; 16 blob versions observed at inspection |
+| Final plan | No changes; infrastructure matches configuration |
 | Normal state locking | Acquisition and release succeeded |
 | Lease after operation | Returned to unlocked |
 | Recovery | Blob versioning enabled; blob and container soft delete each set to seven days |
 
 Matching sizes support transfer verification. They do not independently prove equal content or successful recovery. Normal locking was observed. Concurrent locking was not independently tested.
 
-Final reported plan:
+### Earlier adoption result
+
+Before the ingress update, the reported plan was:
 
 ```text
 Plan: 0 to add, 1 to change, 0 to destroy.
 ```
 
-The remaining change concerns sensitivity metadata for an unchanged IP restriction value. Four new outputs await persistence: `resource_group_name`, `container_registry_login_server`, `container_app_name`, and `container_app_url`. **No Terraform apply was performed.** This is not a literal zero-change plan. Do not describe pending outputs as already saved in state.
+At that stage, the change concerned sensitivity metadata for an unchanged IP restriction value. Four new outputs awaited persistence, and no apply had yet been performed. These statements describe the earlier adoption stage only.
+
+### Latest verified result
+
+The user later supplied the current public IPv4 address through `TF_VAR_allowed_ip_address`. The user reviewed the plan, applied the Container App ingress restriction update, and restored application access. The successful apply persisted `resource_group_name`, `container_registry_login_server`, `container_app_name`, and `container_app_url` in remote state.
+
+The final reported plan returned:
+
+```text
+No changes. Your infrastructure matches the configuration.
+```
+
+The earlier sensitivity difference and pending outputs are no longer current limitations. This result applies to the inputs and infrastructure checked at that time. It does not prove production readiness.
+
+The remote state size increased from 18,949 bytes to 20,830 bytes. The user verified Blob Storage versioning and observed 16 blob versions at inspection. The count is a point-in-time observation, not a fixed expected value. The size increase alone does not identify each changed state field.
+
+Terraform automatically updates remote state after infrastructure changes. Blob metadata writes, such as `Set Blob Metadata`, can also create versions without an infrastructure change. Metadata reads do not create versions. Therefore, 16 versions do not imply 16 applies or infrastructure changes. The exact cause of each observed version was not independently traced. See [Azure Blob versioning](https://learn.microsoft.com/en-us/azure/storage/blobs/versioning-overview).
 
 The following checks are for a later authorized operator. They were not executed against Azure during this update. From the initialized `infra/` directory:
 
@@ -357,9 +436,9 @@ az storage account blob-service-properties show \
   --query '{versioning:isVersioningEnabled,blobRecovery:deleteRetentionPolicy,containerRecovery:containerDeleteRetentionPolicy}' --output json
 ```
 
-After Terraform finishes, expect lease status `unlocked` and lease state `available`. Expect versioning `true` and both recovery policies enabled for seven days. Compare the blob byte count with a privately recorded pre-migration source size. If a protected original backup still exists, `wc -c < terraform.tfstate.backup` reads only its byte count. Do not compare against the now-empty source file. Do not download or print the blob for this check. These checks do not test a restore.
+After Terraform finishes, expect lease status `unlocked` and lease state `available`. Expect versioning `true` and both recovery policies enabled for seven days. For an initial migration check, compare the blob byte count with a privately recorded pre-migration source size. After later applies, expect the current state size to differ; it need not match the original migration size. If a protected original backup still exists, `wc -c < terraform.tfstate.backup` reads only its byte count. Do not compare against the now-empty source file. Do not download or print the blob for this check. These checks do not test a restore.
 
-A later `terraform plan` can confirm the reported difference and exercise normal locking. Keep its output private. Do not disable locking or apply merely to obtain a clean result.
+A later `terraform plan` with the same current inputs can check for drift and exercise normal locking. The latest recorded result has no changes. Keep its output private. Do not disable locking or apply merely to obtain a clean result.
 
 ## L. Local state cleanup
 
@@ -391,12 +470,11 @@ Seven-day soft delete is a recovery interval for deleted data. It does not autom
 | --- | --- |
 | Database credentials remain in state; historical versions may retain them | Integrate Azure Key Vault, rotate credentials, and review retained copies |
 | Secret lifecycle is external; configuration cannot bootstrap the working database connection alone | Define an approved secret provisioning workflow and verify a clean deployment |
-| Blob versions have no documented expiry policy | Add lifecycle management with tested recovery retention |
+| Automatic blob version expiration is not configured | Add lifecycle management with tested recovery retention |
 | Local development uses interactive Azure CLI authentication | Use Azure DevOps workload identity federation for CI/CD; avoid stored client secrets |
 | Backend operator grant is account-scoped in this runbook | Give the pipeline container-scoped backend permissions; grant application deployment rights separately |
 | One environment is documented | Separate environment inputs, backend keys or containers, and access boundaries; assess separate subscriptions |
 | API has no authentication or authorization | Add application access control before broader use |
-| One sensitivity-only plan change and four outputs remain pending | Review the exact plan and approve a separate apply if appropriate |
 | Normal locking is observed; concurrent locking and restore are untested | Test contention and recovery in an isolated approved environment |
 
 Terraform adoption and remote state migration are implemented per the task record. The items in the right column are planned work. This milestone does not establish production readiness.

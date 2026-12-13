@@ -8,7 +8,7 @@ The prose uses short sentences based on ASD-STE100 principles. It has not been c
 
 ## Evidence and command use
 
-The repository files describe the local implementation. The project task record supplies the Azure completion status. Milestone 6 status also comes from the project task record. Public Terraform files supply configuration evidence. Azure resources and state were not inspected for this documentation change. No installation, build, migration, or deployment command was run.
+The repository files describe the local implementation. The project task record supplies the Azure completion status. Milestone 6 status includes the user's latest verified results: a reviewed ingress update, restored access, persisted outputs, and a final plan with no changes. Public Terraform files supply configuration evidence. Azure resources and state were not inspected for this documentation change. No installation, build, migration, or deployment command was run.
 
 All outputs below are sanitized examples or acceptance targets. They are not results from this documentation session. Replace angle-bracket placeholders before use. Do not paste those placeholders directly into a shell. Keep real identifiers and command outputs private.
 
@@ -52,13 +52,13 @@ flowchart LR
 | [02 — Docker containerization](02-docker-containerization.md) | Build, Compose, database, migrations | Implemented in repository |
 | [03 — Azure Container Registry](03-azure-container-registry.md) | Registry creation, authentication, image upload | Complete per task record |
 | [04 — Azure Container Apps](04-azure-container-apps.md) | Neon, migrations, identity, secrets, restricted ingress, API checks | Deployed and functionally verified per task record |
-| [05 — Terraform Infrastructure as Code](05-terraform-infrastructure-as-code.md) | Adoption, parameterization, Blob backend, state security, migration | Milestone 6 complete per task record; one sensitivity metadata change and four outputs pending; no apply performed |
+| [05 — Terraform Infrastructure as Code](05-terraform-infrastructure-as-code.md) | Adoption, parameterization, Blob backend, state security, migration | Milestone 6 complete per task record; ingress update applied, access restored, outputs persisted, and final plan has no changes |
 
 ## Security boundary
 
 The API has no application-level authentication or authorization. Any permitted source can read and create assets. Local ports bind to loopback. Cloud ingress uses HTTPS and a temporary IP allow rule. The database uses owner credentials. This learning deployment is not production-ready. Use synthetic data only.
 
-No persistent centralized logging is configured. Scale-to-zero behavior and actual costs remain unverified. Terraform manages the six existing Azure resources. Imported database credentials remain in remote state and can remain in historical versions. Secret provisioning is external. The configuration cannot independently create a fully functional app without its database secret.
+No persistent centralized logging is configured. Scale-to-zero behavior and actual costs remain unverified. Terraform manages the six existing Azure resources. Imported database credentials remain in remote state and can remain in historical versions. Automatic version expiration is not configured. Concurrent state locking has not been independently tested. Secret provisioning is external. The configuration cannot independently create a fully functional app without its database secret.
 
 Do not store passwords, tokens, connection strings with credentials, or personal identifiers in documentation. Keep runtime secrets outside the image. Review access controls before broader use.
 
