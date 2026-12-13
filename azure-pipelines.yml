@@ -1,0 +1,20 @@
+trigger: none
+
+pr: none
+
+pool:
+  vmImage: ubuntu-latest
+
+steps:
+  - checkout: self
+
+  - script: |
+      echo "Azure DevOps connection successful"
+      echo "Repository: $(Build.Repository.Name)"
+      echo "Branch: $(Build.SourceBranch)"
+      echo "Build ID: $(Build.BuildId)"
+      echo "Agent OS: $(Agent.OS)"
+      python3 --version
+      docker --version
+      az version
+    displayName: 'Verify agent environment'
