@@ -35,3 +35,28 @@ stages:
             displayName: 'Run automated tests'
             env:
               DATABASE_URL: 'postgresql+psycopg://test:test@localhost:5432/test'
+
+  - stage: Build
+    displayName: 'Build Docker image'
+    dependsOn: Validate
+    condition: succeeded()
+
+    jobs:
+      - job: DockerBuild
+        displayName: 'Build application container'
+
+        steps:
+          - checkout: self
+
+          - script: |
+              docker --version
+
+              docker build \
+                --platform linux/amd64 \
+                --tag cloud-asset-tracker:$(Build.BuildId) \
+                ./backend
+            displayName: 'Build Docker image'
+
+          - script: |
+              docker image ls cloud-asset-tracker
+            displayName: 'Verify Docker image'
